@@ -1,4 +1,4 @@
-export const W=26,H=22, DT=.1, BUILD='0.1.4', waves=4;
+export const W=26,H=22, DT=.1, BUILD='0.1.5', waves=4;
 const d2=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const cell=(x,y)=>y*W+x;
 const inside=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<W&&y<H;
@@ -73,15 +73,19 @@ function blocks(s,ignore=0){
  return bad;
 }
 const nbr=[[1,0],[0,1],[-1,0],[0,-1]];
-function route(start,end,bad){
+function searchRoute(start,bad,end=-1){
  const prev=new Int16Array(W*H).fill(-1);prev[start]=start;
  const q=[start];for(let i=0;i<q.length;i++){
   const p=q[i],x=p%W,y=Math.floor(p/W); if(p===end)break;
   for(const [a,b] of nbr){let n=cell(x+a,y+b);if(inside(x+a,y+b)&&prev[n]===-1&&!bad.has(n)){prev[n]=p;q.push(n)}}
  }
+ return prev;
+}
+function unroll(prev,start,end){
  if(prev[end]===-1)return [];
  const out=[];for(let p=end;p!==start;p=prev[p])out.unshift([p%W,Math.floor(p/W)]);return out;
 }
+function route(start,end,bad){return unroll(searchRoute(start,bad,end),start,end)}
 export function path(s,x,y,gx,gy,ignore=0){
  return inside(x,y)&&inside(gx,gy)?route(cell(x,y),cell(gx,gy),blocks(s,ignore)):[];
 }
@@ -98,6 +102,62 @@ function travel(s,e,x,y,near=false,r=0){
   if(q.length&&(!best||q.length<best.length))best=q;
  }
  return best;
+}
+function formationAnchor(e,shift){
+ const p=shift&&e.orders?.at(-1)?.p?.at(-1);
+ return p&&inside(...p)?p:[Math.round(e.x),Math.round(e.y)];
+}
+// Shared by the preview and authoritative order validation. The server supplies
+// real terrain/units and never receives or trusts client-selected slots/routes.
+export function planFormation(s,team,ids,from,to,shift=false){
+ if(!Array.isArray(ids)||ids.length>60||!Array.isArray(from)||from.length!==2||
+    !Array.isArray(to)||to.length!==2||!inside(...from)||!inside(...to))return [];
+ const length=Math.hypot(to[0]-from[0],to[1]-from[1]);
+ if(!length)return [];
+ const ux=(to[0]-from[0])/length,uy=(to[1]-from[1])/length;
+ const mx=(from[0]+to[0])*.5,my=(from[1]+to[1])*.5;
+ const mobiles=owned(s,team).filter(e=>ids.includes(e.id)&&e.hp>0&&e.progress===1&&spec[e.type].speed);
+ if(mobiles.length<2)return [];
+ const ready=mobiles.filter(e=>!shift||!e.orders||e.orders.length<12).map(e=>({e,start:formationAnchor(e,shift)}));
+ const chosen=new Set(ready.map(({e})=>e.id)), reserved=new Set();
+ const terrain=blocks(s);
+ for(const e of s.entities)if(e.hp>0&&!chosen.has(e.id)&&spec[e.type].speed){
+  const x=Math.round(e.x),y=Math.round(e.y);
+  if(inside(x,y))reserved.add(cell(x,y));
+ }
+ // Grow a very short line a little, then spill into ranks for larger groups.
+ const span=Math.max(length,Math.min(length+5,ready.length-1));
+ const cols=Math.floor(span)+1;
+ const ranks=Math.ceil(ready.length/cols);
+ ready.sort((a,b)=>a.start[0]*ux+a.start[1]*uy-b.start[0]*ux-b.start[1]*uy||a.e.id-b.e.id);
+ const requests=ready.map((unit,i)=>{
+  const rank=Math.floor(i/cols),col=i%cols,count=Math.min(cols,ready.length-rank*cols);
+  const xoff=span*(count>1?col/(count-1)-.5:0), yoff=(rank-(ranks-1)*.5)*1.4;
+  return {...unit,i,x:mx+ux*xoff-uy*yoff,y:my+uy*xoff+ux*yoff};
+ });
+ // Ground units have more constrained routes than air. Reserve their legal
+ // slots first, but return the final preview in original drag order.
+ requests.sort((a,b)=>Number(!!spec[a.e.type].fly)-Number(!!spec[b.e.type].fly)||a.i-b.i);
+ const result=[];
+ for(const a of requests){
+  if(!inside(...a.start))continue;
+  const air=spec[a.e.type].fly, start=cell(...a.start);
+  const prev=air?null:searchRoute(start,terrain);
+  let min=Infinity, end=-1;
+  for(let y=Math.max(0,Math.floor(a.y)-3);y<=Math.min(H-1,Math.ceil(a.y)+3);y++){
+   for(let x=Math.max(0,Math.floor(a.x)-3);x<=Math.min(W-1,Math.ceil(a.x)+3);x++){
+    const c=cell(x,y), dx=x-a.x,dy=y-a.y;
+    if(terrain.has(c)||reserved.has(c)||(!air&&prev[c]===-1))continue;
+    const cost=dx*dx+dy*dy+.3*(dx*uy-dy*ux)**2;
+    if(cost<min){min=cost;end=c}
+   }
+  }
+  if(end<0)continue;
+  const x=end%W,y=Math.floor(end/W);
+  reserved.add(end);
+  result.push({id:a.e.id,x,y,p:air||end===start?[[x,y]]:unroll(prev,start,end),i:a.i});
+ }
+ return result.sort((a,b)=>a.i-b.i).map(({i,...a})=>a);
 }
 function explored(s,team,x,y){return !!s.vis[team]?.[cell(Math.round(x),Math.round(y))]}
 export function checkBuild(s,team,type,x,y){
@@ -141,6 +201,16 @@ export function issue(s,team,c){
   if(e.progress<1){cancelBuild(s,e);return good('Construction canceled.')}
   if(!e.queue.length)return no('The production queue is empty.');
   const q=e.queue.pop();s.bank[team].metal=Math.min(500,s.bank[team].metal+spec[q.type].m*q.progress);return good('Removed the last unit from the queue.');
+ }
+ if(op==='formation'){
+  const positions=planFormation(s,team,c.ids,c.from,c.to,c.shift===true);
+  if(!positions.length)return no('No formation route. Drag on clear ground with two or more units.');
+  for(const {id,x,y,p} of positions){
+   const e=get(s,id);
+   if(c.shift!==true)e.orders=[];
+   e.orders.push({kind:'move',x,y,p});
+  }
+  return good('Formation ordered for '+positions.length+(positions.length===1?' unit.':' units.'));
  }
  if(op==='rally'||op==='move'||op==='target'){
   if(!inside(x,y))return no('Choose a tile on the map.');

@@ -6,7 +6,7 @@
 <header id="top">
   <div class="brand"><b>FAD</b><span>Future Absolute<br>Destruction</span></div>
   <div class="economy"><div class="resource"><span>◆ METAL</span><strong id="metal">—</strong><small id="mrate"></small></div><div class="resource energy"><span>✦ ENERGY</span><strong id="energy">—</strong><small id="erate"></small></div></div>
-  <div id="mission" class="mission">BLACKWATER <small>Playtest 0.1.4</small></div>
+  <div id="mission" class="mission">BLACKWATER <small>Playtest 0.1.5</small></div>
   <button id="menuToggle" class="utility" aria-label="Open menu">☰</button>
 </header>
 <aside id="field"><div class="eyebrow"><i></i> FIELD TERMINAL</div><div id="objective">Prepare for deployment</div><div class="weak" id="statusLine" aria-live="polite"></div></aside>
@@ -14,7 +14,11 @@
 <footer id="bottom">
   <div id="radar"><canvas id="minimap" width="172" height="122" aria-label="Minimap"></canvas><div id="mapSeed">MAP SEED</div></div>
   <section id="unitPanel"><div class="eyebrow">SELECTION</div><h2 id="unitTitle">No unit selected</h2><div id="unitInfo" class="weak">Click a unit to select it</div><div class="life"><i id="life"></i></div></section>
-  <section id="orderPanel"><div class="eyebrow">ORDERS <span id="placement"></span></div><div id="orders"></div></section>
+  <section id="orderPanel"><div class="eyebrow">ORDERS <span id="placement"></span></div><div id="orders"></div><div id="controlGroups" role="group" aria-label="Control groups" hidden>
+      <span class="group-label">GROUPS</span><div id="groupSlots"></div>
+      <button id="groupAdd" type="button" aria-pressed="false" title="Select units, then Add and a number to add them to a group. Desktop: Ctrl + digit.">Add</button>
+      <button id="groupAuto" type="button" aria-pressed="false" title="Select one produced unit, then Auto and a number to collect future units of that type. Desktop: Alt + digit.">Auto</button>
+    </div></section>
 </footer>
 <dialog id="menu">
  <div class="plate"><div class="eyebrow"><i></i> FIELD ORDERS / M01</div><div class="plateinner">
@@ -24,7 +28,7 @@
  <div class="mainactions"><button id="solo" class="primary">Start Invasion <b>→</b></button><button id="closeMenu" hidden>Resume</button></div>
  <div class="network" id="network"><button id="host">Create Duel</button><input id="room" aria-label="Room code" placeholder="ROOM CODE" maxlength="6" autocomplete="off"><button id="join">Join</button></div>
  <p id="menuStatus" aria-live="polite">Four waves · two factions · a new map every match</p>
- <div class="help">Left-click to select · Right-click to issue orders<br>Drag to box select · WASD / arrows to pan · Scroll to zoom · C for Commander</div>
+ <div class="help">Left-click to select · Right-click to issue orders<br>Right-drag a selected group to form up · Drag to box select<br>WASD / arrows to pan · Scroll to zoom · C for Commander<br>Digit to recall group · Ctrl + digit to add · Alt + digit for auto-join</div>
  </div></div>
 </dialog>
 <script type="module" src="./game.mjs"></script>

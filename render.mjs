@@ -98,15 +98,59 @@ const selectionMat=new T.MeshBasicMaterial({color:'#ffe29a',side:T.DoubleSide});
 const greenMat=new T.MeshBasicMaterial({color:'#85e0b7'}), redMat=new T.MeshBasicMaterial({color:'#fc7f73'});
 const previewMat=new T.MeshBasicMaterial({color:'#61f1b1',transparent:true,opacity:.43,side:T.DoubleSide,depthWrite:false});
 const loadAssetFile=name=>fetch(new URL('./assets/'+name,import.meta.url)).then(r=>{if(!r.ok)throw Error('The model file is missing.');return r.json()});
-export const assets=Promise.all(['blackwater-units.json','metal-outcrops.json','industry.json','builder-art.json','mec-foundry.json','queen-art.json','natural-bedrock.json'].map(loadAssetFile)).then(files=>{
- for(const [key,d] of Object.entries(Object.assign({},...files))){
-  const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.BufferAttribute(Float32Array.from(d.p,x=>x/1000),3));
-  g.setAttribute('color',new T.BufferAttribute(Float32Array.from(d.c,x=>x/255),3));
-  g.computeVertexNormals();geometries[key]=g;
+const rigs={};
+function geometryFrom(d){
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.BufferAttribute(Float32Array.from(d.p,x=>x/1000),3));
+ g.setAttribute('color',new T.BufferAttribute(Float32Array.from(d.c,x=>x/255),3));
+ g.computeVertexNormals();
+ return g;
+}
+function rigSource(name,raw){
+ const parts=raw.parts;
+ const nodes={}, total={p:[],c:[]};
+ for(const {key,parent,position} of parts){
+  const [x,y,z]=position,o=parent?nodes[parent].origin:[0,0,0];
+  const origin=[o[0]+x,o[1]+y,o[2]+z];
+  const m=raw.meshes[key];
+  const g=m?.p.length?geometryFrom(m):null;
+  nodes[key]={origin,g};
+  if(g){
+   geometries[name+'-'+key]=g;
+   for(let i=0;i<m.p.length;i++)total.p.push(m.p[i]+Math.round(origin[i%3]*1000));
+   for(const c of m.c)total.c.push(c);
+  }
  }
+ geometries[name+'-neutral']=geometryFrom(total);
+ rigs[name]={parts,nodes,width:raw.bounds.width};
+}
+export const assets=Promise.all([
+ Promise.all(['blackwater-units.json','metal-outcrops.json','industry.json','mec-foundry.json','queen-art.json','natural-bedrock.json'].map(loadAssetFile)),
+ loadAssetFile('blackwater-builder-rig.json'),loadAssetFile('blackwater-mec-rigs.json')
+]).then(([files,builder,combat])=>{
+ for(const [key,d] of Object.entries(Object.assign({},...files)))geometries[key]=geometryFrom(d);
+ rigSource('builder',builder);rigSource('mec0',combat[0]);rigSource('mec1',combat[1]);
  return true;
 });
+function buildRig(name,w){
+ const data=rigs[name],root=new T.Group(),joints={},art=new T.Group(),neutral=shape(geometries[name+'-neutral'],assetMat);
+ root.scale.setScalar(w/data.width);
+ for(const {key,parent,position} of data.parts){
+  const n=new T.Group();n.position.fromArray(position);
+  const g=data.nodes[key].g;if(g)n.add(shape(g,assetMat));
+  joints[key]=n;(parent?joints[parent]:art).add(n);
+ }
+ neutral.visible=false;root.add(art,neutral);
+ return {root,art,neutral,joints,gait:0,walk:0,work:0};
+}
+const badgeTexture=(()=>{
+ const b=document.createElement('canvas');b.width=b.height=48;const c=b.getContext('2d');
+ c.fillStyle='#19282b';c.strokeStyle='#e2d7a8';c.lineWidth=2.2;
+ c.beginPath();c.roundRect(4,4,40,40,9);c.fill();c.stroke();
+ c.fillStyle='#e2d7a8';c.beginPath();c.moveTo(32,10);c.lineTo(27,17);c.lineTo(31,21);c.lineTo(38,17);c.quadraticCurveTo(39,29,28,30);c.lineTo(18,39);c.lineTo(12,33);c.lineTo(22,23);c.quadraticCurveTo(18,12,32,10);c.fill();
+ const t=new T.CanvasTexture(b);t.colorSpace=T.SRGBColorSpace;return t;
+})();
+const badgeMat=new T.SpriteMaterial({map:badgeTexture,transparent:true,opacity:.91,depthWrite:false,toneMapped:false});
 function box(w,h,d,m,x=0,y=0,z=0){const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),m);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;return mesh}
 function shape(g,m,x=0,y=0,z=0){const a=new T.Mesh(g,m);a.position.set(x,y,z);a.castShadow=true;a.receiveShadow=true;return a}
 function faux(c){return surface(c,'paint')}
@@ -340,12 +384,12 @@ function asset(key,width){
 }
 function unit(e,fac){
  const group=new T.Group(),kind=e.type,row=spec[kind],m=surface(theme[fac],'paint'), dark=surface('#293033','paint'), steel=surface('#6e7878','paint'),glow=new T.MeshBasicMaterial({color:theme[fac]});
- const ch=new T.Group();ch.userData.unitId=e.id;group.add(ch);let main;
+ const ch=new T.Group();ch.userData.unitId=e.id;group.add(ch);let main,rig;
  if(kind==='commander')main=asset('commanderArt'+fac,fac===0?.99:.82);
- else if(kind==='mec')main=asset('mecArt'+fac,fac===0?.93:.72);
+ else if(kind==='mec'){rig=buildRig('mec'+fac,fac===0?.93:.72);main=rig.root;}
  else if(kind==='vehicle')main=asset('vehicleArt'+fac,fac===0?1.02:.95);
  else if(row.factory)main=asset(kind==='airworks'?kind+'Art'+fac:kind+'Art',2.76);
- else if(kind==='builder')main=asset('builderArt',1.22);
+ else if(kind==='builder'){rig=buildRig('builder',1.38);main=rig.root;}
  else if(kind==='queen')main=asset('queenArt',3.6);
  else if(['power','mine','turret'].includes(kind))main=asset(kind+'Art',.93);
  else if(kind==='core')main=asset('coreArt',.96);
@@ -389,7 +433,13 @@ function unit(e,fac){
  }else if(!row.speed)ch.add(box(.91,.065,.91,m,0,.038,0));
  const ring=shape(new T.RingGeometry(radius(kind)?2.10:.48,radius(kind)?2.16:.54,radius(kind)?4:32,1,radius(kind)?Math.PI/4:0),selectionMat);ring.rotation.x=-Math.PI/2;ring.position.y=radius(kind)?Math.max(.025,...[-1.42,0,1.42].flatMap(a=>[-1.42,0,1.42].map(b=>height(e.x+a,e.y+b)-height(e.x,e.y))))+.107:.044;ring.visible=false;ring.castShadow=false;group.add(ring);
  const health=shape(new T.PlaneGeometry(radius(kind)?1.32:.67,.05),greenMat,0,kind==='commander'?1.72:kind==='air'?1.83:radius(kind)?2.8:kind==='builder'?1.46:kind==='queen'?1.51:1.03);health.castShadow=false;health.visible=false;group.add(health);
- group.position.set(e.x,height(e.x,e.y),e.y);scene.add(group);return {group,ch,ring,health,target:vec(e.x,e.y,height(e.x,e.y)),top,e,props,nextFx:0};
+ let badge;
+ if(kind==='builder'){
+  badge=new T.Sprite(badgeMat);badge.position.set(-.31,1.53,0);badge.scale.set(.29,.29,.29);badge.visible=false;group.add(badge);
+ }
+ group.position.set(e.x,height(e.x,e.y),e.y);scene.add(group);
+ return {group,ch,ring,health,target:vec(e.x,e.y,height(e.x,e.y)),top,e,props,rig,badge,nextFx:0,shotAt:-99};
+
 }
 const ctx=canvas.getContext('2d');let mini;
 export function update(v,selected,preview){
@@ -406,7 +456,8 @@ export function update(v,selected,preview){
  for(const e of v.entities){
   ids.add(e.id);const s=spec[e.type];
   if(!units.has(e.id))units.set(e.id,unit(e,v.factions[e.team]??2));
-  const instance=units.get(e.id),{ch,ring,health,target}=instance;instance.e=e;
+  const instance=units.get(e.id),{ch,ring,health,target,badge}=instance;instance.e=e;
+  if(badge)badge.visible=e.team===v.team;
   target.set(e.x,height(e.x,e.y),e.y);
   ch.position.y=s.fly?1.10:0;
   if(s.speed&&e.heading!==undefined)ch.rotation.y=Math.PI/2-e.heading;
@@ -487,6 +538,48 @@ function flare(x,y,z,look=tone.fire){
   particle(x,y,z,look,.20+fxRnd()*.34,.066+fxRnd()*.076,Math.cos(t)*k,.50+fxRnd()*.8,Math.sin(t)*k,.08,1,.97,2.1);
  }
 }
+const workTip=new T.Vector3(), moveAim=new T.Vector3();
+function poseRig(actor,dt,full){
+ const {rig,e,ch,group,target}=actor;
+ if(!rig)return;
+ rig.art.visible=full;rig.neutral.visible=!full;
+ if(!full)return;
+ const d=Math.hypot(target.x-group.position.x,target.z-group.position.z);
+ const moving=d>.022;
+ const b=e.type==='builder';
+ const op=e.orders?.[0],job=b&&op?.kind==='build'?units.get(op.id)?.e:null;
+ const reach=job?radius(job.type)+1.55:0;
+ const task=!!job&&job.progress<1&&Math.hypot(job.x-e.x,job.y-e.y)<reach;
+ const blend=1-Math.exp(-dt*12);
+ rig.walk+=((moving?1:0)-rig.walk)*blend;
+ rig.work+=((task?1:0)-rig.work)*blend;
+ const speed=spec[e.type].speed||1;
+ rig.gait+=dt*(5.2+speed*2.35)*(.23+.77*rig.walk);
+ const w=rig.walk,s=Math.sin(rig.gait),work=rig.work,j=rig.joints,t=fxClock;
+ const kick=Math.max(0,1-(t-actor.shotAt)*6.7);
+ if(task){
+  moveAim.set(job.x-e.x,0,job.y-e.y);
+  const angle=Math.atan2(moveAim.x,moveAim.z);
+  ch.rotation.y+=Math.atan2(Math.sin(angle-ch.rotation.y),Math.cos(angle-ch.rotation.y))*blend;
+ }
+ j.body.position.y=.052*w*Math.abs(s)+.006*Math.sin(t*3);
+ j.torso.rotation.set(.049*w+.16*work-kick*.12,w*.13*s,.074*s*w);
+ for(const [side,sign] of [['L',1],['R',-1]]){
+  const gait=s*sign,hip=j['hip'+side],knee=j['knee'+side],foot=j['foot'+side];
+  hip.rotation.x=.39*w*gait;
+  knee.rotation.x=-.48*w*Math.max(0,-gait)+.059*work;
+  foot.rotation.x=-hip.rotation.x-knee.rotation.x;
+  const sh=j['shoulder'+side],el=j['elbow'+side];
+  sh.rotation.x=-.22*w*gait-kick*(side==='R'?.42:.12)-work*(side==='L'?.83:.44);
+  sh.rotation.z=sign*(.043+.11*work);
+  el.rotation.x=-.15*w*Math.max(0,gait)+work*(-.28+.19*Math.sin(t*5.7+sign));
+ }
+ if(b){
+  j.jawA.rotation.y=.27*work*(.58+.42*Math.sin(t*7.2));
+  j.jawB.rotation.y=-j.jawA.rotation.y;
+  j.toolL.rotation.z=.14*work*Math.sin(t*11);
+ }
+}
 function activityFX(a){
  const e=a.e,{x,y,z}=a.group.position;
  if(fxClock<a.nextFx)return;
@@ -511,14 +604,19 @@ function activityFX(a){
   if(working)chimney(x+1.04,y+a.top+1.47,z-.74,true);
  }else if(e.type==='mine'&&fxRnd()>.25){
   particle(x+(fxRnd()-.5)*.24,y+.19,z,tone.dust,.6,.21,-.19,.25,.13,.29,0,.45);
- }else if(e.type==='builder'&&e.orders?.[0]?.kind==='build'&&fxRnd()>.44){
-  chimney(x-.24,y+1.05,z);
+ }else if(e.type==='builder'&&a.rig?.work>.6){
+  if(a.rig.art.visible){
+   a.rig.joints.toolL.getWorldPosition(workTip);
+   flare(workTip.x,workTip.y-.11,workTip.z+.09);
+  }
+  if(fxRnd()>.53)chimney(x-.24,y+1.05,z);
  }
 }
 function shotFX(f){
  const y0=height(...f.a)+(f.air?1.36:.52),y1=height(...f.b)+.31;
  const x=f.a[0],z=f.a[1], dx=f.b[0]-x,dz=f.b[1]-z;
  if(f.team!==2){
+  for(const a of units.values())if(a.e.team===f.team&&Math.hypot(a.e.x-x,a.e.y-z)<.19){a.shotAt=fxClock;break}
   flare(x,y0,z);
   chimney(x,y0+.05,z);
   particle(x,y0,z,tone.tracer,.14,.08,dx/.14,(y1-y0)/.14,dz/.14,.025,1,.98);
@@ -530,7 +628,11 @@ function shotFX(f){
 export function draw(fx,dt=.016){
  fxClock+=dt;climate.value=fxClock;
  const work=[];
- for(const a of units.values()){
+ const unitsInFrame=Array.from(units.values());
+ if(unitsInFrame.length>32)unitsInFrame.sort((a,b)=>a.group.position.distanceToSquared(center)-b.group.position.distanceToSquared(center));
+ let rigBudget=30;
+ for(const a of unitsInFrame){
+  if(a.rig)poseRig(a,dt,zoom<24&&rigBudget-->0&&a.group.position.distanceToSquared(center)<(zoom*.94)**2);
   a.group.position.lerp(a.target,Math.min(1,dt*14));
   for(const [i,p] of a.props.entries())p.rotation.z+=dt*(i%2?-1:1)*27;
   activityFX(a);
