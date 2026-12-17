@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-playtest="solo">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#111825"><title>Future Absolute Destruction | Blackwater</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./ui.css"></head>
+<body>
+<div id="world" aria-label="Isometric battlefield" tabindex="0"></div>
+<header id="top">
+  <div class="brand"><b>FAD</b><span>Future Absolute<br>Destruction</span></div>
+  <div class="economy"><div class="resource"><span>◆ METAL</span><strong id="metal">—</strong><small id="mrate"></small></div><div class="resource energy"><span>✦ ENERGY</span><strong id="energy">—</strong><small id="erate"></small></div></div>
+  <div id="mission" class="mission">BLACKWATER <small>Playtest 0.1.4</small></div>
+  <button id="menuToggle" class="utility" aria-label="Open menu">☰</button>
+</header>
+<aside id="field"><div class="eyebrow"><i></i> FIELD TERMINAL</div><div id="objective">Prepare for deployment</div><div class="weak" id="statusLine" aria-live="polite"></div></aside>
+<div id="message" aria-live="polite"></div>
+<footer id="bottom">
+  <div id="radar"><canvas id="minimap" width="172" height="122" aria-label="Minimap"></canvas><div id="mapSeed">MAP SEED</div></div>
+  <section id="unitPanel"><div class="eyebrow">SELECTION</div><h2 id="unitTitle">No unit selected</h2><div id="unitInfo" class="weak">Click a unit to select it</div><div class="life"><i id="life"></i></div></section>
+  <section id="orderPanel"><div class="eyebrow">ORDERS <span id="placement"></span></div><div id="orders"></div></section>
+</footer>
+<dialog id="menu">
+ <div class="plate"><div class="eyebrow"><i></i> FIELD ORDERS / M01</div><div class="plateinner">
+ <p class="kicker">FUTURE ABSOLUTE DESTRUCTION</p><h1>Blackwater</h1>
+ <p class="subtitle">Secure the metal. Get the factory running.<br>Hold the line when the Swarm arrives.</p>
+ <div class="fleets" aria-label="Choose a faction"><button id="ash" class="fleet selected"><span>01</span> <b>Ash Covenant</b><small>Heavy airships</small></button><button id="sky" class="fleet"><span>02</span> <b>Sky Syndicate</b><small>Fast propeller aircraft</small></button></div>
+ <div class="mainactions"><button id="solo" class="primary">Start Invasion <b>→</b></button><button id="closeMenu" hidden>Resume</button></div>
+ <div class="network" id="network"><button id="host">Create Duel</button><input id="room" aria-label="Room code" placeholder="ROOM CODE" maxlength="6" autocomplete="off"><button id="join">Join</button></div>
+ <p id="menuStatus" aria-live="polite">Four waves · two factions · a new map every match</p>
+ <div class="help">Left-click to select · Right-click to issue orders<br>Drag to box select · WASD / arrows to pan · Scroll to zoom · C for Commander</div>
+ </div></div>
+</dialog>
+<script type="module" src="./game.mjs"></script>
+</body></html>
